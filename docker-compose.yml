@@ -1,0 +1,9 @@
+services:
+  # docker compose run --rm test   -> the test suite
+  test:
+    build: .
+    command: ["pytest", "-v"]
+
+  # docker compose run --rm app    -> the demo
+  app:
+    build: .
