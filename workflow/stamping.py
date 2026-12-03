@@ -7,6 +7,7 @@ Stamps are kept in the node's ``headers``; the names of stamped headers go to ``
 
 from __future__ import annotations
 
+import uuid
 from abc import ABC, abstractmethod
 from typing import Any, Callable, Iterator
 
@@ -47,7 +48,7 @@ class Task(ABC):
 
 
 class Signature(Task):
-    """One task call: ``Signature(add, 2, 3).apply() == 5``. TODO: implement stamp, apply, __iter__."""
+    """One task call: ``Signature(add, 2, 3).apply() == 5``."""
 
     def __init__(self, func: Callable[..., Any], *args: Any, **kwargs: Any):
         super().__init__()
@@ -60,13 +61,13 @@ class Signature(Task):
         return self.func.__name__
 
     def stamp(self, visitor: StampingVisitor) -> None:
-        raise NotImplementedError
+        self._apply_stamps(visitor.on_signature(self))
 
     def apply(self) -> Any:
-        raise NotImplementedError
+        return self.func(*self.args, **self.kwargs)
 
     def __iter__(self) -> Iterator[Signature]:
-        raise NotImplementedError
+        yield self
 
     def __repr__(self) -> str:
         return f"{self.name}{self.args}"
@@ -77,34 +78,44 @@ class Group(Task):
 
     apply() first stamps the whole tree with GroupIdStampingVisitor(self.id) (unless an outer group
     already did), then runs the tasks and returns their results as a list.
-    TODO: implement stamp (visit the group, then each task, then on_group_end), apply, __iter__, __len__.
     """
 
     def __init__(self, *tasks: Task):
         super().__init__()
-        raise NotImplementedError
+        self.tasks: list[Task] = list(tasks)
+        self.id = str(uuid.uuid4())
 
     def stamp(self, visitor: StampingVisitor) -> None:
-        raise NotImplementedError
+        self._apply_stamps(visitor.on_group_start(self))
+        for task in self.tasks:
+            task.stamp(visitor)
+        visitor.on_group_end(self)
 
     def apply(self) -> list[Any]:
-        raise NotImplementedError
+        # A nested group was already stamped by the outermost group, which must keep its id on everything.
+        if "group_id" not in self.headers:
+            self.stamp(GroupIdStampingVisitor(self.id))
+        return [task.apply() for task in self.tasks]
 
     def __iter__(self) -> Iterator[Signature]:
-        raise NotImplementedError
+        for task in self.tasks:
+            yield from task
 
     def __len__(self) -> int:
-        raise NotImplementedError
+        return len(self.tasks)
 
 
 class GroupIdStampingVisitor(StampingVisitor):
-    """Stamps ``{"group_id": ...}`` on the group and on every task inside it. TODO: implement."""
+    """Stamps ``{"group_id": ...}`` on the group and on every task inside it."""
 
     def __init__(self, group_id: str):
         self.group_id = group_id
 
+    def on_group_start(self, group: Group) -> dict[str, Any]:
+        return {"group_id": self.group_id}
+
     def on_signature(self, signature: Signature) -> dict[str, Any]:
-        raise NotImplementedError
+        return {"group_id": self.group_id}
 
 
 class StampsCollector(StampingVisitor):
